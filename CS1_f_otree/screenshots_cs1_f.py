@@ -60,7 +60,7 @@ from playwright.sync_api import sync_playwright
 # ---------------------------------------------------------------------------
 BASE_URL   = "http://127.0.0.1:8000/"
 APP_NAME   = "CS1"
-CELLS_NEEDED = 11            # participants 1-11 show all treatment variations (1-5 without EXTRA_LAYOUTS)
+CELLS_NEEDED = 12            # participants 1-12 show all treatment variations (1-5 without EXTRA_LAYOUTS)
 MAX_PARTICIPANTS = 16        # further participants only for the spend/save framing
 MAX_STEPS  = 200
 OUT_DIR    = "screenshots"
@@ -75,6 +75,7 @@ EXTRA_LAYOUTS = [  # as C.EXTRA_LAYOUTS in __init__.py; with none, set CELLS_NEE
     "natural_2_no_rem_no_graph",
     "natural_2_no_rem_graph",
     "natural_2_rem_no_graph",
+    "natural_2_no_rem_no_graph_no_plan",  # no initial plan: no Plan_Baseline page
 ]
 GROUPS = [
     f"{layout}_{round_order}"
@@ -574,7 +575,9 @@ def page_variant(page, label, state):
     variation appears (participant 1 captures every page)."""
     if label.startswith("Plan_Scenario"):
         timing = "present" if "passed away last night" in page.content() else "future"
-        return f"{label}_{timing}"
+        # without an initial plan (see EXTRA_LAYOUTS), the text does not refer to "your financial plan"
+        no_plan = "_noplan" if "made your" not in page.content() else ""
+        return f"{label}_{timing}{no_plan}"
     if label.startswith("Plan_Comprehension"):
         return "Plan_Comprehension"  # the same in both rounds
     if label.startswith("Plan_Update"):
@@ -589,6 +592,8 @@ def page_variant(page, label, state):
                 left_out += "_noreminder"
             if page.locator("#plan-chart").count() == 0:
                 left_out += "_nograph"
+            if not cfg.get("has_base", True):
+                left_out += "_noplan"
         return f"Plan_Update_{entered}_{tool}{left_out}_{timing}"
     if label.startswith("Inh_Followup"):
         if label == "Inh_Followup_A":

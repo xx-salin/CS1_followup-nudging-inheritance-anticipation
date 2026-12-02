@@ -153,6 +153,9 @@
             return 'Please enter amounts with at most two decimal places (cents).';
         }
 
+        // without an initial plan, the spending behind the changes is not known: nothing else to check
+        if (!cfg.has_base) return null;
+
         const spend = inputs.map(function (_, year) { return spending(year, false); });
         for (let year = 0; year < years; year++) {
             if (spend[year] < 0) {
@@ -196,7 +199,7 @@
                 kind: 'low_total',
                 text: `${stated} Note that this implies you would leave ${kept}, and any interest on it, ` +
                     `in your savings until at least age ${lastAge}. You could then either spend more than ` +
-                    `initially planned after age ${lastAge}, or leave a higher inheritance.`,
+                    `${cfg.has_base ? 'initially planned' : 'otherwise planned'} after age ${lastAge}, or leave a higher inheritance.`,
             };
         }
         return null;
@@ -345,7 +348,10 @@
             return;
         }
         if (!warningsOff) {
-            const changes = inputs.map(function (_, year) { return roundCents(spending(year, false) - cfg.base_spend[year]); });
+            const changes = inputs.map(function (_, year) {
+                // (without an initial plan, the entries are the changes)
+                return cfg.has_base ? roundCents(spending(year, false) - cfg.base_spend[year]) : entry(year);
+            });
             const warning = planWarning(changes);
             if (warning) {
                 block();

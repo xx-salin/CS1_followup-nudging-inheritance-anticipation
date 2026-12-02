@@ -18,11 +18,14 @@ their plan in one of four main layouts (between-subject, 2 x 2: what is entered 
     natural_1:  enter the change in spending per year; the tool (table and info box) and a graph update dynamically
     reframed:   enter the updated spending per year; the tool and a graph update dynamically
 (natural_1, natural_2 and reframed are named after the sheets of the tool.)
-Three further layouts (C.EXTRA_LAYOUTS, which can be dropped again there) are variations of natural_2 that leave out
-the reminder of the initial plan and/or the graph of the entries:
-    natural_2_no_rem_no_graph:  neither the reminder nor the graph
-    natural_2_no_rem_graph:     the graph, but no reminder
-    natural_2_rem_no_graph:     the reminder, but no graph
+Four further layouts (C.EXTRA_LAYOUTS, which can be dropped again there) are variations of natural_2 that leave out
+the reminder of the initial plan and/or the graph of the entries, or the initial plan itself:
+    natural_2_no_rem_no_graph:          neither the reminder nor the graph
+    natural_2_no_rem_graph:             the graph, but no reminder
+    natural_2_rem_no_graph:             the reminder, but no graph
+    natural_2_no_rem_no_graph_no_plan:  neither the reminder nor the graph, and the participants do not make the
+                                        initial plan (Plan_Intro is shown, Plan_Baseline is not): they enter how the
+                                        scenario changes their spending without a plan stored to refer to
 In every layout all years have to be filled in actively, and a plan that hardly reacts to the scenario
 leads to a warning that the participant can follow or ignore (see PLAN_WARNING_DEFAULTS).
 The concluding survey covers demographics and the participant's own expected parental inheritance.
@@ -37,12 +40,15 @@ class C(BaseConstants):
     PLAN_YEARS = 8  # years for which spending is planned
     MAIN_LAYOUTS = ['natural_2', 'reframed_2', 'natural_1', 'reframed']
     # Further between-subject layouts: natural_2 (change in spending, no tool) without the reminder of the
-    # initial plan and/or without the graph of the entries. To drop a layout from the experiment, comment out
-    # its line (e.g. the two "mixed" ones); with all lines commented out, only the main layouts remain.
+    # initial plan and/or without the graph of the entries (and, with plan=False, without making the initial plan
+    # at all: Plan_Baseline is skipped). To drop a layout from the experiment, comment out its line (e.g. the two
+    # "mixed" ones); with all lines commented out, only the main layouts remain. Participants 1 to 8 are the
+    # main layouts; the extra layouts follow in the order below (two participants each).
     EXTRA_LAYOUTS = {
         'natural_2_no_rem_no_graph': dict(reminder=False, graph=False),
         'natural_2_no_rem_graph': dict(reminder=False, graph=True),  # mixed
         'natural_2_rem_no_graph': dict(reminder=True, graph=False),  # mixed
+        'natural_2_no_rem_no_graph_no_plan': dict(reminder=False, graph=False, plan=False),  # no initial plan
     }
     LAYOUTS = MAIN_LAYOUTS + list(EXTRA_LAYOUTS)  # all layouts of the experiment
     LEVEL_LAYOUTS = ['reframed_2', 'reframed']  # the updated spending is entered, not the change in spending
@@ -73,6 +79,7 @@ class Player(BasePlayer):
     tool = models.BooleanField()  # and whether the planning tool updates with the entries
     show_reminder = models.BooleanField()  # whether the initial plan is shown on the update pages (the tool shows it in its table)
     show_graph = models.BooleanField()  # whether the graph of the entries is shown on the update pages
+    has_initial_plan = models.BooleanField()  # whether the participant makes the initial plan (Plan_Baseline); if not, base_* and *_spend_* stay empty
     round_order = models.StringField()  # present_first / future_first
     mother_father = models.IntegerField(initial=0)  # mother = 1, father = 2
     inh_followup_frame = models.IntegerField()  # spending frame = 1, saving frame = 2 (random, 50/50)
@@ -532,6 +539,11 @@ def _plan_graph(player: Player):
     return C.EXTRA_LAYOUTS.get(player.layout, {}).get('graph', True)
 
 
+def _plan_has_initial_plan(player: Player):
+    """The participant makes the initial plan (Plan_Baseline), which the changes in spending refer to."""
+    return C.EXTRA_LAYOUTS.get(player.layout, {}).get('plan', True)
+
+
 def _plan_scenario_timing(player: Player, scenario_number):
     timings = ['present', 'future'] if player.round_order == 'present_first' else ['future', 'present']
     return timings[scenario_number - 1]
@@ -683,6 +695,14 @@ def _plan_is_cents(amount):
     return math.isfinite(amount) and abs(amount * 100 - round(amount * 100)) < 1e-6
 
 
+def _plan_entries_error(entries):
+    """Error message if an amount is missing or has more than two decimals, otherwise None."""
+    if any(amount is None for amount in entries):
+        return 'Please enter a number for every year.'
+    if not all(_plan_is_cents(amount) for amount in entries):
+        return PLAN_CENTS_ERROR
+
+
 def _plan_error(p, spending, inheritance_age=None, base_spending=None, entries=None):
     """Error message if a spending plan is incomplete or not feasible, otherwise None.
 
@@ -690,11 +710,9 @@ def _plan_error(p, spending, inheritance_age=None, base_spending=None, entries=N
     entries are then these changes (the amounts typed in), otherwise they are the spending.
     Keep the rules and wording in sync with planError() in CS1/partials/plan_tool_scripts.html
     """
-    if any(amount is None for amount in spending):
-        return 'Please enter a number for every year.'
-
-    if not all(_plan_is_cents(amount) for amount in (spending if entries is None else entries)):
-        return PLAN_CENTS_ERROR
+    error = _plan_entries_error(spending if entries is None else entries)
+    if error:
+        return error
 
     for year, age in enumerate(_plan_ages(p)):
         if spending[year] < 0:
@@ -775,6 +793,7 @@ def _plan_vars(player: Player, timing=None):
         tool=_plan_tool(player),
         show_reminder=_plan_reminder(player),
         show_graph=_plan_graph(player),
+        has_initial_plan=_plan_has_initial_plan(player),
         years=years,
         plan_years=C.PLAN_YEARS,
         work_years=work_years,
@@ -805,7 +824,8 @@ def _plan_js_vars(player: Player, mode, fields, timing=None):
         dynamic=mode == 'baseline' or _plan_tool(player),
         fields=fields,
         ages=_plan_ages(p),
-        base_spend=_plan_base_spending(player) if mode != 'baseline' else [],
+        has_base=_plan_has_initial_plan(player),  # without an initial plan, only the changes in spending are known
+        base_spend=_plan_base_spending(player) if mode != 'baseline' and _plan_has_initial_plan(player) else [],
         example_spend=_plan_example_spending(p) if mode == 'baseline' else [],
         initial_wealth=p['initial_wealth'],
         salary=p['salary'],
@@ -921,6 +941,9 @@ def _plan_update_error(player: Player, values, scenario_number):
     p = _plan_params(player)
     inheritance_age = _plan_inheritance_age(p, _plan_scenario_timing(player, scenario_number))
     entries = [values.get(field) for field in _plan_update_fields(player, scenario_number)]
+    if not _plan_has_initial_plan(player):
+        # the spending behind the changes is not known, so there is nothing to check but the entries
+        return _plan_entries_error(entries)
     if _plan_level(player):
         return _plan_error(p, entries, inheritance_age)
 
@@ -961,8 +984,11 @@ def _plan_update_store(player: Player, scenario_number):
     """Derives the measure that was not entered (change or spending) and stores the projection."""
     p = _plan_params(player)
     timing = _plan_scenario_timing(player, scenario_number)
+    has_plan = _plan_has_initial_plan(player)
     spending = []
     for i, base in zip(PLAN_YEAR_NUMBERS, _plan_base_spending(player)):
+        if not has_plan:  # only the change in spending is known: no spending, depletion age or bequest
+            continue
         if _plan_level(player):
             spend = getattr(player, f'{timing}_spend_y{i}')
             setattr(player, f'{timing}_change_y{i}', round(spend - base, 2))
@@ -976,7 +1002,8 @@ def _plan_update_store(player: Player, scenario_number):
         for i in PLAN_YEAR_NUMBERS:
             setattr(player, f'{timing}_change_y{i}_initial', getattr(player, f'{timing}_change_y{i}'))
 
-    _plan_store_projection(player, timing, p, spending, _plan_inheritance_age(p, timing))
+    if has_plan:
+        _plan_store_projection(player, timing, p, spending, _plan_inheritance_age(p, timing))
 
 
 def _plan_store_projection(player: Player, prefix, p, spending, inheritance_age=None):
@@ -1005,6 +1032,7 @@ def creating_session(subsession: Subsession):
             player.tool = _plan_tool(player)
             player.show_reminder = _plan_reminder(player)
             player.show_graph = _plan_graph(player)
+            player.has_initial_plan = _plan_has_initial_plan(player)
             # drawn independently of the treatment, with 50/50 likelihood each
             player.mother_father = random.randint(1, 2)
             player.inh_followup_frame = random.randint(1, 2)
@@ -1210,6 +1238,10 @@ class Plan_Intro(Page):
 
 class Plan_Baseline(Page):
     form_model = 'player'
+
+    @staticmethod
+    def is_displayed(player: Player):
+        return _plan_has_initial_plan(player)
     form_fields = [
         'base_spend_y1', 'base_spend_y2', 'base_spend_y3', 'base_spend_y4',
         'base_spend_y5', 'base_spend_y6', 'base_spend_y7', 'base_spend_y8']

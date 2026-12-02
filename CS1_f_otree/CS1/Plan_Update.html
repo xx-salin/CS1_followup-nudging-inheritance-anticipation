@@ -33,7 +33,7 @@
     </div>
     {{ if not level }}
         <div style="margin-top: 5px;">
-            Note: If the scenario would make you spend more in a given year than in your initial plan, please type a positive amount.
+            Note: If the scenario would make you spend more in a given year than {{ if has_initial_plan }}in your initial plan{{ else }}you otherwise would{{ endif }}, please type a positive amount.
             Conversely, type a negative amount if the scenario would make you spend less.
             Type zero (0) if the scenario would not affect your spending in a given year.
         </div>
@@ -153,7 +153,7 @@
     <script>
         function skipPage() {
             // no change in spending
-            planFill(js_vars.mode === 'level' ? js_vars.base_spend : js_vars.base_spend.map(function () { return 0; }));
+            planFill(js_vars.mode === 'level' ? js_vars.base_spend : js_vars.ages.map(function () { return 0; }));
         }
     </script>
 {{ endblock }}

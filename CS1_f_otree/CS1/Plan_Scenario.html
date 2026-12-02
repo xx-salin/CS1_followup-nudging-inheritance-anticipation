@@ -13,11 +13,15 @@
 
     <div style="font-size: 16px; margin-bottom: 15px;">
         {{ if scenario_number == 1 }}
-            Now imagine that, right after you have made your financial plan, you are faced with the following scenario:
+            {{ if has_initial_plan }}
+                Now imagine that, right after you have made your financial plan, you are faced with the following scenario:
+            {{ else }}
+                Now imagine that you are faced with the following scenario:
+            {{ endif }}
         {{ else }}
             Now please consider a <strong>different scenario</strong>.
             Imagine that the previous scenario never happened, and that you are instead faced with the following scenario
-            right after you have made your initial financial plan:
+            {{ if has_initial_plan }}right after you have made your initial financial plan:{{ else }}today:{{ endif }}
         {{ endif }}
     </div>
 

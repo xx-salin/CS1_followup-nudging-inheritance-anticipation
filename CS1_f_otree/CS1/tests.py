@@ -6,9 +6,9 @@ from . import (
     _plan_update_fields,
 )
 
-# Run with:  otree test CS1 28
+# Run with:  otree test CS1 32
 # 8 + 2 per extra layout (C.EXTRA_LAYOUTS) participants cover every cell of layout x scenario order once
-# (14 with the three extra layouts); the framing of the follow-up (spending / saving) is drawn at random.
+# (16 with the four extra layouts); the framing of the follow-up (spending / saving) is drawn at random.
 #
 # The projections stored by the planning tool (formulas) are compared with a plain year-by-year
 # calculation, whatever the tool parameters in settings.py are. With the default parameters, the
@@ -118,8 +118,10 @@ class PlayerBot(Bot):
         # the extra layouts are variations of natural_2 (change, no tool) without the reminder and/or the graph
         extra = C.EXTRA_LAYOUTS.get(self.player.layout)
         reminder, graph = (extra['reminder'], extra['graph']) if extra else (True, True)
+        has_plan = extra.get('plan', True) if extra else True  # False: Plan_Baseline is skipped
         expect(bool(extra) and (level or tool), False)
         expect((self.player.show_reminder, self.player.show_graph), (reminder, graph))
+        expect(self.player.has_initial_plan, has_plan)
         expect(self.player.round_order, 'in', C.ROUND_ORDERS)
         p = _plan_params(self.player)
         sheet_parameters = all(p[name] == value for name, value in PLAN_PARAM_DEFAULTS.items())
@@ -138,19 +140,26 @@ class PlayerBot(Bot):
             base = [base[0] + 0.55] + base[1:]  # cents are allowed
         base_fields = Plan_Baseline.form_fields
         beyond_means = p['initial_wealth'] + p['salary'] + p['pension'] + p['inheritance'] + 1
-        yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields[:-1], base)))  # a year is missing
-        yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields, [-1] + base[1:])))
-        # (a comma would be read as a decimal point here: 27,000 as 27.0. The page blocks commas before it
-        # submits, see AmountInput in partials/amount_input.html; the bots do not run that script.)
-        yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields, [round(base[0]) + 0.555] + base[1:])))  # 3 decimals
-        yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields, [beyond_means] + base[1:])))  # savings used up
-        yield Plan_Baseline, dict(zip(base_fields, base))
-        for field, amount in zip(base_fields, base):
-            expect(self.stored(field), amount)
-        self.check_projection('base', p, base)
-        check_depletion_examples(p, base)
-        if sheet_parameters and self.case == 'sheet_entries':  # (spends_less has cents in the plan)
-            expect((self.stored('base_depletion_age'), self.stored('base_bequest')), SHEET_BASE_RESULT)
+        if has_plan:
+            yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields[:-1], base)))  # a year is missing
+            yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields, [-1] + base[1:])))
+            # (a comma would be read as a decimal point here: 27,000 as 27.0. The page blocks commas before it
+            # submits, see AmountInput in partials/amount_input.html; the bots do not run that script.)
+            yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields, [round(base[0]) + 0.555] + base[1:])))  # 3 decimals
+            yield SubmissionMustFail(Plan_Baseline, dict(zip(base_fields, [beyond_means] + base[1:])))  # savings used up
+            yield Plan_Baseline, dict(zip(base_fields, base))
+            for field, amount in zip(base_fields, base):
+                expect(self.stored(field), amount)
+            self.check_projection('base', p, base)
+            check_depletion_examples(p, base)
+            if sheet_parameters and self.case == 'sheet_entries':  # (spends_less has cents in the plan)
+                expect((self.stored('base_depletion_age'), self.stored('base_bequest')), SHEET_BASE_RESULT)
+        else:
+            # no initial plan: Plan_Intro is followed by the first scenario, and nothing of a plan is stored
+            expect('Scenario 1 (of 2)' in self.html, True)
+            expect('right after you have made your' in self.html, False)
+            for field in base_fields + ['base_depletion_age', 'base_bequest']:
+                expect(self.stored(field), None)
 
         entered = 'spend' if level else 'change'
         update_pages = [(Plan_Scenario_1, Plan_Update_1), (Plan_Scenario_2, Plan_Update_2)]
@@ -181,6 +190,7 @@ class PlayerBot(Bot):
             # without the tool: only the initial spending as a reminder, no savings and no info box
             expect('Total savings' in self.html, tool)
             expect('Reminder: Initial Financial Plan' in self.html, not tool and reminder)
+            expect('in your initial plan' in self.html, has_plan)  # (the note about positive and negative amounts)
             expect('id="plan-notes"' in self.html, tool)  # the info box
             expect('id="plan-chart"' in self.html, graph)
             expect('graph updates as you type' in self.html or 'graph update as you type' in self.html, graph)
@@ -205,7 +215,8 @@ class PlayerBot(Bot):
                 entries = changes
                 infeasible = [-base[0] - 1] + entries[1:]  # negative spending
             yield SubmissionMustFail(update_page, dict(zip(fields[:-1], entries)))  # a year is missing
-            yield SubmissionMustFail(update_page, dict(zip(fields, infeasible)))
+            if has_plan:
+                yield SubmissionMustFail(update_page, dict(zip(fields, infeasible)))
             yield SubmissionMustFail(update_page, dict(zip(fields, [entries[0] + 0.005] + entries[1:])))  # 3 decimals
 
             # spends_less: is warned about a plan without any change, revises it and proceeds
@@ -216,13 +227,17 @@ class PlayerBot(Bot):
             yield update_page, dict(zip(fields, entries))
 
             for year, (spend, change) in enumerate(zip(spending, changes), start=1):
-                expect(self.stored(f'{timing}_spend_y{year}'), spend)
+                # without an initial plan, the spending is not known: only the change in spending is stored
+                expect(self.stored(f'{timing}_spend_y{year}'), spend if has_plan else None)
                 expect(self.stored(f'{timing}_change_y{year}'), change)
                 expect(self.stored(f'{timing}_change_y{year}_initial'), first_attempt[year - 1])
             expect(self.stored(f'{timing}_warned_low_total'), 3 if warned else 0)
             expect(fields[0], 'in', self.stored('keylog_timing_tuples'))
-            self.check_projection(timing, p, spending, inheritance_age)
-            if from_sheet:
+            if has_plan:
+                self.check_projection(timing, p, spending, inheritance_age)
+            else:
+                expect((self.stored(f'{timing}_depletion_age'), self.stored(f'{timing}_bequest')), (None, None))
+            if from_sheet and has_plan:
                 result = (self.stored(f'{timing}_depletion_age'), self.stored(f'{timing}_bequest'))
                 expect(result, SHEET_RESULTS[entered][timing])
 
