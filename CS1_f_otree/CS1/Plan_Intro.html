@@ -27,10 +27,14 @@
     </div>
 
     <div style="margin-top: 20px;">
-        On the next page, you will plan how much you spend in each of the next {{ plan_years }} years,
-        i.e., from age {{ first_age }} to age {{ last_age }}.
-        A planning tool shows you for each of these years your income, your spending, how much you save in that year
-        (or take out of your savings, if you spend more than your income), and your total savings.
+        {{ if has_initial_plan }}
+            On the next page, you will plan how much you spend in each of the next {{ plan_years }} years,
+            i.e., from age {{ first_age }} to age {{ last_age }}.
+            A planning tool shows you for each of these years your income, your spending, how much you save in that year
+            (or take out of your savings, if you spend more than your income), and your total savings.
+        {{ else }}
+            We will ask you to make decisions about your spending plans for two scenarios.
+        {{ endif }}
     </div>
 
     <div style="margin-top: 10px;">

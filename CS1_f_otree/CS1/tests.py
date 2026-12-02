@@ -132,6 +132,10 @@ class PlayerBot(Bot):
         yield AttentionCheck4_AI, dict(cafewall=2)
         yield AttentionCheckResult
 
+        # the group without an initial plan is not told that it will make one on the next page
+        expect('On the next page, you will plan how much you spend' in self.html, has_plan)
+        expect('We will ask you to make decisions about your spending plans for two scenarios.' in self.html, not has_plan)
+        expect("This study is all about your personal views" in self.html, True)
         yield Plan_Intro
         base = _plan_example_spending(p)  # also entered by the "Skip for testing" button
         if sheet_parameters:

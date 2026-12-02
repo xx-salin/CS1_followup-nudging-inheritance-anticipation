@@ -13,7 +13,8 @@ One run captures every variation of the study with as few pictures as possible:
   02_variations/     only the pages that look different for the other
                      participants: the plan-update page of each group (also of the
                      extra layouts without reminder and/or graph) in both
-                     rounds, the scenario pages in the other order, and the
+                     rounds, the intro and scenario pages of the group without
+                     initial plan (_noplan), the scenario pages in the other order, and the
                      inheritance follow-up screens in the other framing
   index.md           what each picture shows
 
@@ -578,6 +579,9 @@ def page_variant(page, label, state):
         # without an initial plan (see EXTRA_LAYOUTS), the text does not refer to "your financial plan"
         no_plan = "_noplan" if "made your" not in page.content() else ""
         return f"{label}_{timing}{no_plan}"
+    if label == "Plan_Intro":
+        # the group without an initial plan (see EXTRA_LAYOUTS) is not told that it will make one
+        return "Plan_Intro_noplan" if "On the next page, you will plan" not in page.content() else label
     if label.startswith("Plan_Comprehension"):
         return "Plan_Comprehension"  # the same in both rounds
     if label.startswith("Plan_Update"):
